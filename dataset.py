@@ -80,10 +80,10 @@ class Dataset:
         processors = [proc.get_name() for proc in self.processors]
         return Path(self.path) / f"cache_{'_'.join(processors)}.npz"
 
-    def apply(self, processor: Processor) -> "Dataset":
+    def apply(self, processor: Processor, cache = True) -> "Dataset":
         self.processors.append(processor)
         cache_path = self.get_cache_path()
-        if cache_path.exists():
+        if cache and cache_path.exists():
             logger.info("加载缓存数据: %s", cache_path)
             cache = np.load(cache_path)
             labels = cache["labels"]
@@ -103,11 +103,12 @@ class Dataset:
         for data, result in zip(self.data.values(), results):
             data.data = result
 
-        logger.info("缓存数据保存至: %s", self.get_cache_path())
-        np.savez_compressed(
-            self.get_cache_path(),
-            labels=np.array([data.label for data in self.data.values()]),
-            data=np.array([data.data for data in self.data.values()]),
-            path=np.array([str(data.path) for data in self.data.values()]),
-        )
+        if cache:
+            logger.info("缓存数据保存至: %s", self.get_cache_path())
+            np.savez_compressed(
+                self.get_cache_path(),
+                labels=np.array([data.label for data in self.data.values()]),
+                data=np.array([data.data for data in self.data.values()]),
+                path=np.array([str(data.path) for data in self.data.values()]),
+            )
         return self

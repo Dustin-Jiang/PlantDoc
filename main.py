@@ -24,9 +24,10 @@ def main():
     # 使用整个训练集进行训练，并在独立的测试集上评估
     trains = Dataset("./datasets/train", lbp_orb)
     tests = Dataset("./datasets/test", lbp_orb)
+    # 使用BoVW之后, 维度降低的同时分类效果能得到一定的提升
     bovw.fit(trains.get_data())
-    trains = trains.apply(bovw)
-    tests = tests.apply(bovw)
+    trains = trains.apply(bovw, cache=False)
+    tests = tests.apply(bovw, cache=False)
 
     if enabled["svm"]:
         # 定义参数分布
