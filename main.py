@@ -24,13 +24,13 @@ def main():
     X_test, y_test = tests.get_data(), tests.get_labels()
 
     if enabled["svm"]:
-        # 定义参数网格
-        param_grid = {
-            "C": [0.1, 1, 10, 100],  # 正则化参数
-            "gamma": ["scale", "auto", 0.001, 0.01, 0.1, 1],  # RBF核参数
+        # 定义参数分布
+        param_distributions = {
+            "C": loguniform(0.1, 100),  # 正则化参数
+            "gamma": ["scale", "auto"] + list(loguniform(0.001, 1).rvs(4)),  # RBF核参数
             "kernel": ["rbf", "linear"],  # 核函数类型
         }
-        svm_classifier = SVMClassifier(param_grid=param_grid)
+        svm_classifier = SVMClassifier(param_distributions=param_distributions, n_iter=20)
         logger.info("训练 SVM 分类器...")
         svm_classifier.train(X_train, y_train)
         logger.info("评估 SVM 分类器...")
