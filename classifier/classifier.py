@@ -6,9 +6,9 @@ class Classifier(ABC):
         self.name = name
     
     @abstractmethod
-    def train(self, X, y):
+    def train(self, data, labels):
         raise NotImplementedError("Subclasses must implement this method.")
 
     @abstractmethod
-    def predict(self, X):
+    def predict(self, data, labels):
         raise NotImplementedError("Subclasses must implement this method.")

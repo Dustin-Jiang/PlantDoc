@@ -2,9 +2,10 @@ from concurrent.futures import ProcessPoolExecutor
 import logging
 from pathlib import Path
 
+import cv2
 import numpy as np
 
-from preprocess.preprocessor import Preprocessor
+from processor.processor import Processor
 
 logger = logging.getLogger(__name__)
 
@@ -17,11 +18,10 @@ class Data:
 
 
 class Dataset:
-    def __init__(self, path, preprocessor: Preprocessor):
+    def __init__(self, path, preprocessor: Processor):
         self.path = Path(path)
-        self.cache_path = Path(path) / f"cache_{preprocessor.name}.npz"
         self.data: dict[Path, Data] = {}
-        self.preprocessor = preprocessor
+        self.processors: list[Processor] = [preprocessor]
         self.load()
 
     def load(self) -> None:
@@ -29,9 +29,9 @@ class Dataset:
             logger.error("数据集路径不存在: %s", self.path)
             raise FileNotFoundError(f"数据集路径不存在: {self.path}")
 
-        if (self.cache_path).exists():
-            logger.info("加载缓存数据: %s", self.cache_path)
-            cache = np.load(self.cache_path)
+        if (self.get_cache_path()).exists():
+            logger.info("加载缓存数据: %s", self.get_cache_path())
+            cache = np.load(self.get_cache_path())
             labels = cache["labels"]
             data = cache["data"]
             paths = cache["path"]
@@ -51,8 +51,10 @@ class Dataset:
             logger.debug("遍历目录: %s", item)
             if item.is_dir():
                 files = list(item.glob("*.jpg"))
+                logger.debug("使用处理器 %s 进行预处理", self.processors[0].name)
+                images = [cv2.imread(str(f)) for f in files]
                 with ProcessPoolExecutor() as executor:
-                    results = list(executor.map(self.preprocessor.process, files))
+                    results = list(executor.map(self.processors[0].process, images))
                     for img, feat in zip(files, results):
                         self.data[img] = Data(img, item.name, feat)
 
@@ -60,9 +62,9 @@ class Dataset:
             logger.error("数据集为空，请检查数据集路径。")
             raise ValueError("数据集为空，请检查数据集路径。")
 
-        logger.info("缓存数据保存至: %s", self.cache_path)
+        logger.info("缓存数据保存至: %s", self.get_cache_path())
         np.savez_compressed(
-            self.cache_path,
+            self.get_cache_path(),
             labels=np.array([data.label for data in self.data.values()]),
             data=np.array([data.data for data in self.data.values()]),
             path=np.array([str(data.path) for data in self.data.values()]),
@@ -73,3 +75,39 @@ class Dataset:
 
     def get_data(self) -> np.ndarray:
         return np.array([data.data for data in self.data.values()])
+
+    def get_cache_path(self) -> Path:
+        processors = [proc.get_name() for proc in self.processors]
+        return Path(self.path) / f"cache_{'_'.join(processors)}.npz"
+
+    def apply(self, processor: Processor) -> "Dataset":
+        self.processors.append(processor)
+        cache_path = self.get_cache_path()
+        if cache_path.exists():
+            logger.info("加载缓存数据: %s", cache_path)
+            cache = np.load(cache_path)
+            labels = cache["labels"]
+            data = cache["data"]
+            paths = cache["path"]
+            if len(labels) != len(data):
+                logger.error("缓存数据标签和数据长度不匹配")
+                raise ValueError("缓存数据标签和数据长度不匹配")
+            for label, datum, path in zip(labels, data, paths):
+                self.data[Path(path)] = Data(Path(path), label, datum)
+            logger.debug("缓存数据加载完成, 共%d条数据", len(self.data))
+            return self
+        
+        logger.info("应用处理器: %s", processor.name)
+        vecs = self.get_data()
+        results = processor.iter(vecs)
+        for data, result in zip(self.data.values(), results):
+            data.data = result
+
+        logger.info("缓存数据保存至: %s", self.get_cache_path())
+        np.savez_compressed(
+            self.get_cache_path(),
+            labels=np.array([data.label for data in self.data.values()]),
+            data=np.array([data.data for data in self.data.values()]),
+            path=np.array([str(data.path) for data in self.data.values()]),
+        )
+        return self

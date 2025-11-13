@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 
 
 class SVMClassifier(Classifier):
-    def __init__(self, param_distributions: Sequence[dict], n_iter: int = 20):
+    def __init__(self, param_distributions: dict, n_iter: int = 20):
         super().__init__("SVM")
         self.svm_base = SVC(random_state=int(time.time()))
         self.param_distributions = param_distributions
@@ -38,9 +38,10 @@ class SVMClassifier(Classifier):
 
     def predict(self, data: np.ndarray, labels: np.ndarray) -> np.ndarray:
         best_svm = self.random_search.best_estimator_
-        y_pred = best_svm.predict(data)
+        y_pred = best_svm.predict(data) # type: ignore
         logger.info("Accuracy on independent test set: %f", accuracy_score(labels, y_pred))
         logger.info(
             "Classification Report (test set):\n%s",
             classification_report(labels, y_pred, zero_division=0),
         )
+        return y_pred

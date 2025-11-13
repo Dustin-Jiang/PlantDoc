@@ -48,6 +48,6 @@ class SDGClassifier(Classifier):
 
     def predict(self, data: np.ndarray, labels: np.ndarray) -> np.ndarray:
         best_sgd = self.random_search.best_estimator_
-        y_pred = best_sgd.predict(data)
+        y_pred = best_sgd.predict(data) # type: ignore
         logger.info(classification_report(labels, y_pred, zero_division=0))
         return y_pred

@@ -6,7 +6,8 @@ import time
 from classifier.sdg import SDGClassifier
 from classifier.svm import SVMClassifier
 from dataset import Dataset
-from preprocess.lbp_orb import LBP_ORB_Preprocessor
+from processor.bovw import BoVWProcessor
+from processor.lbp_orb import LBP_ORB_Processor
 from scipy.stats import loguniform
 
 enabled = {
@@ -16,12 +17,16 @@ enabled = {
 
 
 def main():
-    # 使用整个训练集进行训练，并在独立的测试集上评估
-    trains = Dataset("./datasets/train", LBP_ORB_Preprocessor())
-    tests = Dataset("./datasets/test", LBP_ORB_Preprocessor())
+    lbp_orb = LBP_ORB_Processor()
+    logger.info("LBP_ORB 特征维度: %d", lbp_orb.get_orb_shape())
 
-    X_train, y_train = trains.get_data(), trains.get_labels()
-    X_test, y_test = tests.get_data(), tests.get_labels()
+    bovw = BoVWProcessor(orb_shape=lbp_orb.get_orb_shape(), k=128)
+    # 使用整个训练集进行训练，并在独立的测试集上评估
+    trains = Dataset("./datasets/train", lbp_orb)
+    tests = Dataset("./datasets/test", lbp_orb)
+    bovw.fit(trains.get_data())
+    trains = trains.apply(bovw)
+    tests = tests.apply(bovw)
 
     if enabled["svm"]:
         # 定义参数分布
@@ -30,11 +35,11 @@ def main():
             "gamma": ["scale", "auto"] + list(loguniform(0.001, 1).rvs(4)),  # RBF核参数
             "kernel": ["rbf", "linear"],  # 核函数类型
         }
-        svm_classifier = SVMClassifier(param_distributions=param_distributions, n_iter=20)
+        svm_classifier = SVMClassifier(param_distributions=param_distributions, n_iter=50)
         logger.info("训练 SVM 分类器...")
-        svm_classifier.train(X_train, y_train)
+        svm_classifier.train(trains.get_data(), trains.get_labels())
         logger.info("评估 SVM 分类器...")
-        svm_classifier.predict(X_test, y_test)
+        svm_classifier.predict(tests.get_data(), tests.get_labels())
 
     if enabled["sdg"]:
         param_distributions = {
@@ -46,9 +51,9 @@ def main():
         }
         sgd_classifier = SDGClassifier(param_distributions=param_distributions)
         logger.info("训练 SGD 分类器...")
-        sgd_classifier.train(X_train, y_train)
+        sgd_classifier.train(trains.get_data(), trains.get_labels())
         logger.info("评估 SGD 分类器...")
-        sgd_classifier.predict(X_test, y_test)
+        sgd_classifier.predict(tests.get_data(), tests.get_labels())
 
 
 if __name__ == "__main__":
