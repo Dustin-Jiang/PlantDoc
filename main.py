@@ -1,5 +1,7 @@
 import logging
+from pathlib import Path
 import sys
+import time
 
 from classifier.sdg import SDGClassifier
 from classifier.svm import SVMClassifier
@@ -7,10 +9,8 @@ from dataset import Dataset
 from preprocess.lbp_orb import LBP_ORB_Preprocessor
 from scipy.stats import loguniform
 
-logger = logging.getLogger(__name__)
-
 enabled = {
-    "svm": False,
+    "svm": True,
     "sdg": True,
 }
 
@@ -52,5 +52,21 @@ def main():
 
 
 if __name__ == "__main__":
-    logging.basicConfig(stream=sys.stdout, level=logging.DEBUG)
+    logging_path = Path("./logs")
+    if logging_path.exists() is False:
+        logging_path.mkdir(parents=True)
+    
+    logger = logging.getLogger()
+
+    console_handler = logging.StreamHandler(sys.stdout)
+    file_handler = logging.FileHandler(logging_path / f'{int(time.time())}.log')
+    formatter = logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+
+    console_handler.setLevel(logging.DEBUG)
+    console_handler.setFormatter(formatter)
+    file_handler.setLevel(logging.DEBUG)
+    file_handler.setFormatter(formatter)
+    logger.setLevel(logging.DEBUG)
+    logger.addHandler(console_handler)
+    logger.addHandler(file_handler)
     main()
