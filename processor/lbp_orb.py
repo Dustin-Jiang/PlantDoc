@@ -10,12 +10,26 @@ logger = logging.getLogger(__name__)
 
 
 class LBP_ORB_Processor(Processor):
-    def __init__(self, n_keypoints=100):
+    def __init__(
+        self,
+        n_keypoints=100,
+        scaleFactor=1.1,
+        nlevels=10,
+        edgeThreshold=15,
+        firstLevel=0,
+    ):
         super().__init__("LBP_ORB")
         self.n_keypoints = n_keypoints
+        self.scaleFactor = scaleFactor
+        self.nlevels = nlevels
+        self.edgeThreshold = edgeThreshold
+        self.firstLevel = firstLevel
 
     def get_name(self):
-        return self.name + f"_kp{self.n_keypoints}"
+        return (
+            self.name
+            + f"_kp{self.n_keypoints}_sf{self.scaleFactor}_nl{self.nlevels}_et{self.edgeThreshold}_fl{self.firstLevel}"
+        )
 
     def process(self, vecs: np.ndarray) -> np.ndarray:
         try:
@@ -27,8 +41,9 @@ class LBP_ORB_Processor(Processor):
             logger.error("错误: %s", e)
             raise e
 
-
-    def extract_lbp_features(self, image: np.ndarray, radius=1, n_points=8, method="uniform"):
+    def extract_lbp_features(
+        self, image: np.ndarray, radius=1, n_points=8, method="uniform"
+    ):
         """
         提取 LBP 直方图特征（固定维度）
         """
@@ -39,9 +54,10 @@ class LBP_ORB_Processor(Processor):
 
         lbp = local_binary_pattern(gray, n_points, radius, method)
         n_bins = n_points + 2 if method == "uniform" else 256
-        hist, _ = np.histogram(lbp.ravel(), bins=n_bins, range=(0, n_bins), density=True)
+        hist, _ = np.histogram(
+            lbp.ravel(), bins=n_bins, range=(0, n_bins), density=True
+        )
         return hist  # shape: (n_bins,)
-
 
     def extract_orb_features(self, image: np.ndarray):
         """
@@ -52,7 +68,13 @@ class LBP_ORB_Processor(Processor):
         else:
             gray = image.copy()
 
-        orb = cv2.ORB_create(nfeatures=self.n_keypoints) # type: ignore
+        orb = cv2.ORB_create(  # type: ignore
+            nfeatures=self.n_keypoints,
+            scaleFactor=self.scaleFactor,  # 降低缩放因子，增加金字塔层级
+            nlevels=self.nlevels,  # 增加金字塔层数
+            edgeThreshold=self.edgeThreshold,  # 可根据需要调整
+            firstLevel=self.firstLevel,  # 从原始图像开始
+        )
         _, descriptors = orb.detectAndCompute(gray, None)
 
         # ORB 描述子维度为 32
@@ -63,13 +85,14 @@ class LBP_ORB_Processor(Processor):
 
         # 截断或填充至固定数量关键点
         if descriptors.shape[0] < self.n_keypoints:
-            pad = np.zeros((self.n_keypoints - descriptors.shape[0], orb_dim), dtype=np.uint8)
+            pad = np.zeros(
+                (self.n_keypoints - descriptors.shape[0], orb_dim), dtype=np.uint8
+            )
             descriptors = np.vstack([descriptors, pad])
         else:
-            descriptors = descriptors[:self.n_keypoints]
+            descriptors = descriptors[: self.n_keypoints]
 
         return descriptors.flatten()  # shape: (n_keypoints * 32,)
-
 
     def extract_combined_features(self, image: np.ndarray):
         """
