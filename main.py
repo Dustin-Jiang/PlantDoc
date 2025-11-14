@@ -17,6 +17,7 @@ from classifier.svm import SVMClassifier
 from dataset import Dataset
 from metrics import ClassifierResult
 from processor.bovw import BoVWProcessor
+from processor.efficientnet import EfficientNetProcessor
 from processor.lbp_orb import LBP_ORB_Processor
 from visualization import (
     plot_confusion_matrix_for_result,
@@ -168,22 +169,27 @@ enabled = {
 
 
 def main():
-    lbp_orb = LBP_ORB_Processor()
-    logger.info("LBP_ORB 特征维度: %d", lbp_orb.get_orb_shape())
+    # lbp_orb = LBP_ORB_Processor()
+    # logger.info("LBP_ORB 特征维度: %d", lbp_orb.get_orb_shape())
 
-    bovw = BoVWProcessor(orb_shape=lbp_orb.get_orb_shape(), k=128)
-    trains = Dataset("./datasets/train", lbp_orb)
-    tests = Dataset("./datasets/test", lbp_orb)
+    # bovw = BoVWProcessor(orb_shape=lbp_orb.get_orb_shape(), k=128)
+    # trains = Dataset("./datasets/train", lbp_orb)
+    # tests = Dataset("./datasets/test", lbp_orb)
 
     figure_root = Path("./logs/figures") / datetime.now().strftime("%Y%m%d_%H%M%S")
     figure_root.mkdir(parents=True, exist_ok=True)
 
-    bovw.fit(trains.get_data())
-    visualize_intermediate_samples(trains, lbp_orb, bovw, figure_root / "intermediate")
+    # bovw.fit(trains.get_data())
+    # visualize_intermediate_samples(trains, lbp_orb, bovw, figure_root / "intermediate")
 
-    trains = trains.apply(bovw, cache=False)
-    tests = tests.apply(bovw, cache=False)
-    logger.info("应用 BoVW 处理器:")
+    # logger.info("应用 BoVW 处理器:")
+    # trains = trains.apply(bovw, cache=False)
+    # tests = tests.apply(bovw, cache=False)
+
+    efficientnet = EfficientNetProcessor()
+    trains = Dataset("./datasets/train").apply(efficientnet)
+    tests = Dataset("./datasets/test").apply(efficientnet)
+
     results = run(trains, tests)
 
     if results:
