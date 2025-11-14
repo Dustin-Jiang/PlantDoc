@@ -1,61 +1,164 @@
 import logging
-from pathlib import Path
 import sys
 import time
+from collections.abc import Callable
+from datetime import datetime
+from pathlib import Path
+from typing import cast
 
+import numpy as np
+from scipy.stats import loguniform
+from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
+
+from classifier.classifier import Classifier
+from classifier.mlp import MLPClassifier
 from classifier.sdg import SDGClassifier
 from classifier.svm import SVMClassifier
-from classifier.mlp import MLPClassifier
 from dataset import Dataset
+from metrics import ClassifierResult
 from processor.bovw import BoVWProcessor
 from processor.lbp_orb import LBP_ORB_Processor
-from scipy.stats import loguniform
+from visualization import (
+    plot_confusion_matrix_for_result,
+    plot_time_comparison,
+    visualize_intermediate_samples,
+)
 
-def run(trains: Dataset, tests: Dataset) -> None:
+
+logger = logging.getLogger(__name__)
+
+
+def _build_classifiers() -> list[tuple[str, Callable[[], Classifier]]]:
+    builders: list[tuple[str, Callable[[], Classifier]]] = []
+
     if enabled["svm"]:
-        # 定义参数分布
         param_distributions = {
-            "C": loguniform(0.1, 100),  # 正则化参数
-            "gamma": ["scale", "auto"] + list(loguniform(0.001, 1).rvs(4)),  # RBF核参数
-            "kernel": ["rbf", "linear"],  # 核函数类型
+            "C": loguniform(0.1, 100),
+            "gamma": ["scale", "auto"] + list(loguniform(0.001, 1).rvs(4)),
+            "kernel": ["rbf", "linear"],
         }
-        svm_classifier = SVMClassifier(param_distributions=param_distributions, n_iter=50)
-        logger.info("训练 SVM 分类器...")
-        svm_classifier.train(trains.get_data(), trains.get_labels())
-        logger.info("评估 SVM 分类器...")
-        svm_classifier.predict(tests.get_data(), tests.get_labels())
+        builders.append(
+            (
+                "SVM",
+                lambda pd=param_distributions: SVMClassifier(
+                    param_distributions=pd, n_iter=50
+                ),
+            )
+        )
 
     if enabled["sdg"]:
         param_distributions = {
-            'alpha': loguniform(1e-6, 1e-1),          # L2 正则化强度（越小正则越弱）
-            'learning_rate': ['constant', 'optimal', 'adaptive'],
-            'eta0': loguniform(1e-4, 1.0),            # 初始学习率（仅在 constant/adaptive 时有效）
-            'max_iter': [1000, 20000],
-            'tol': [1e-3, 1e-4]
+            "alpha": loguniform(1e-6, 1e-1),
+            "learning_rate": ["constant", "optimal", "adaptive"],
+            "eta0": loguniform(1e-4, 1.0),
+            "max_iter": [1000, 20000],
+            "tol": [1e-3, 1e-4],
         }
-        sgd_classifier = SDGClassifier(param_distributions=param_distributions)
-        logger.info("训练 SGD 分类器...")
-        sgd_classifier.train(trains.get_data(), trains.get_labels())
-        logger.info("评估 SGD 分类器...")
-        sgd_classifier.predict(tests.get_data(), tests.get_labels())
+        builders.append(
+            (
+                "SGDClassifier",
+                lambda pd=param_distributions: SDGClassifier(param_distributions=pd),
+            )
+        )
 
     if enabled["mlp"]:
         param_distributions = {
-            'learning_rate_init': loguniform(1e-4, 1e-1),   # 初始学习率
-            'alpha': loguniform(1e-6, 1e-2),                # L2 正则化参数
-            'solver': ['adam', 'sgd'],             # 优化算法
-            'batch_size': [16, 32, 64, 128, 256],           # 批大小
-            'max_iter': [512, 2048, 8192, 32768],                     # 最大迭代次数
-            'hidden_layer_sizes': [(128,), (256, 128), (512, 256, 128)],  # 隐藏层结构
+            "learning_rate_init": loguniform(1e-4, 1e-1),
+            "alpha": loguniform(1e-6, 1e-2),
+            "solver": ["adam", "sgd"],
+            "batch_size": [16, 32, 64, 128, 256],
+            "max_iter": [512, 2048, 8192, 32768],
+            "hidden_layer_sizes": [(128,), (256, 128), (512, 256, 128)],
         }
-        mlp_classifier = MLPClassifier(
-            param_distributions=param_distributions,
-            validation_fraction=0.1
+        builders.append(
+            (
+                "MLPClassifier",
+                lambda pd=param_distributions: MLPClassifier(
+                    param_distributions=pd, validation_fraction=0.1
+                ),
+            )
         )
-        logger.info("训练 MLP 分类器...")
-        mlp_classifier.train(trains.get_data(), trains.get_labels())
-        logger.info("评估 MLP 分类器...")
-        mlp_classifier.predict(tests.get_data(), tests.get_labels())
+
+    return builders
+
+
+def _train_and_evaluate(
+    name: str,
+    classifier: Classifier,
+    train_data: np.ndarray,
+    train_labels: np.ndarray,
+    test_data: np.ndarray,
+    test_labels: np.ndarray,
+    label_names: list[str],
+) -> ClassifierResult:
+    logger.info("训练 %s 分类器...", name)
+    start = time.perf_counter()
+    classifier.train(train_data, train_labels)
+    train_time = time.perf_counter() - start
+
+    logger.info("评估 %s 分类器...", name)
+    start = time.perf_counter()
+    y_pred = classifier.predict(test_data, test_labels)
+    predict_time = time.perf_counter() - start
+
+    accuracy = float(accuracy_score(test_labels, y_pred))
+    conf_mat = confusion_matrix(test_labels, y_pred, labels=label_names)
+    report = cast(
+        dict[str, float | dict[str, float]],
+        classification_report(test_labels, y_pred, output_dict=True, zero_division=0),
+    )
+
+    random_search = getattr(classifier, "random_search", None)
+    best_params = getattr(random_search, "best_params_", None)
+
+    logger.info(
+        "%s Accuracy: %.4f | 训练耗时 %.2fs | 预测耗时 %.2fs",
+        name,
+        accuracy,
+        train_time,
+        predict_time,
+    )
+
+    return ClassifierResult(
+        name=name,
+        train_time=train_time,
+        predict_time=predict_time,
+        accuracy=accuracy,
+        confusion_matrix=conf_mat,
+        labels=label_names,
+        classification_report=report,
+        y_true=test_labels.tolist(),
+        y_pred=y_pred.tolist(),
+        best_params=best_params,
+    )
+
+
+def run(trains: Dataset, tests: Dataset) -> list[ClassifierResult]:
+    train_data = trains.get_data()
+    train_labels = trains.get_labels()
+    test_data = tests.get_data()
+    test_labels = tests.get_labels()
+    label_names = sorted(set(test_labels.tolist()))
+
+    results: list[ClassifierResult] = []
+    for name, builder in _build_classifiers():
+        classifier = builder()
+        result = _train_and_evaluate(
+            name,
+            classifier,
+            train_data,
+            train_labels,
+            test_data,
+            test_labels,
+            label_names,
+        )
+        results.append(result)
+
+    if not results:
+        logger.warning("没有启用任何分类器。")
+
+    return results
+
 
 enabled = {
     "svm": True,
@@ -63,36 +166,48 @@ enabled = {
     "mlp": True,
 }
 
+
 def main():
     lbp_orb = LBP_ORB_Processor()
     logger.info("LBP_ORB 特征维度: %d", lbp_orb.get_orb_shape())
 
     bovw = BoVWProcessor(orb_shape=lbp_orb.get_orb_shape(), k=128)
-    # 使用整个训练集进行训练，并在独立的测试集上评估
     trains = Dataset("./datasets/train", lbp_orb)
     tests = Dataset("./datasets/test", lbp_orb)
-    # 不使用BoVW, 维度较高, 分类效果欠佳
-    # logger.info("未使用 BoVW 处理器:")
-    # run(trains, tests)
 
-    # 使用BoVW之后, 维度降低的同时分类效果能得到一定的提升
+    figure_root = Path("./logs/figures") / datetime.now().strftime("%Y%m%d_%H%M%S")
+    figure_root.mkdir(parents=True, exist_ok=True)
+
     bovw.fit(trains.get_data())
+    visualize_intermediate_samples(trains, lbp_orb, bovw, figure_root / "intermediate")
+
     trains = trains.apply(bovw, cache=False)
     tests = tests.apply(bovw, cache=False)
     logger.info("应用 BoVW 处理器:")
-    run(trains, tests)
+    results = run(trains, tests)
+
+    if results:
+        plot_time_comparison(results, figure_root / "time_comparison.png")
+        best_result = max(results, key=lambda res: res.accuracy)
+        plot_confusion_matrix_for_result(
+            best_result, figure_root / "best_confusion_matrix.png"
+        )
+    else:
+        logger.warning("无可用模型结果，跳过统计图绘制。")
 
 
 if __name__ == "__main__":
     logging_path = Path("./logs")
     if logging_path.exists() is False:
         logging_path.mkdir(parents=True)
-    
+
     logger = logging.getLogger()
 
     console_handler = logging.StreamHandler(sys.stdout)
-    file_handler = logging.FileHandler(logging_path / f'{int(time.time())}.log')
-    formatter = logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+    file_handler = logging.FileHandler(logging_path / f"{int(time.time())}.log")
+    formatter = logging.Formatter(
+        "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+    )
 
     console_handler.setLevel(logging.DEBUG)
     console_handler.setFormatter(formatter)

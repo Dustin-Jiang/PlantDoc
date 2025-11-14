@@ -22,7 +22,9 @@ class BoVWProcessor(Processor):
         return self.name + f"_k{self.k}"
 
     def process(self, vecs: np.ndarray) -> np.ndarray:
-        raise NotImplementedError("BoVW process() is not implemented. Use iter() instead.")
+        raise NotImplementedError(
+            "BoVW process() is not implemented. Use iter() instead."
+        )
 
     def iter(self, vecs: np.ndarray) -> list[np.ndarray]:
         if self._kmeans is None:
@@ -59,7 +61,7 @@ class BoVWProcessor(Processor):
     def _collect_orb_features(self, vecs: np.ndarray) -> np.ndarray:
         collected: list[np.ndarray] = []
         for vec in vecs:
-            orb_feats: np.ndarray = vec[-self.orb_shape:]
+            orb_feats: np.ndarray = vec[-self.orb_shape :]
             if orb_feats.size == 0:
                 continue
             collected.append(orb_feats.reshape(-1, 32))
@@ -76,8 +78,8 @@ class BoVWProcessor(Processor):
         if self._kmeans is None or self._effective_k is None:
             raise RuntimeError("BoVWProcessor 尚未拟合，请先调用 fit().")
 
-        orb_feats: np.ndarray = vec[-self.orb_shape:]
-        lbp_feats: np.ndarray = vec[:-self.orb_shape]
+        orb_feats: np.ndarray = vec[-self.orb_shape :]
+        lbp_feats: np.ndarray = vec[: -self.orb_shape]
 
         if orb_feats.size == 0:
             logger.warning("输入向量缺少 ORB 特征，返回零直方图。")
@@ -89,3 +91,8 @@ class BoVWProcessor(Processor):
 
         feature = np.concatenate([lbp_feats, hist])
         return feature
+
+    def transform_single(self, vec: np.ndarray) -> np.ndarray:
+        """公开的单样本转换接口，便于可视化等场景。"""
+
+        return self._transform_vector(vec)
