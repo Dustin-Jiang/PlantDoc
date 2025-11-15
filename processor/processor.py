@@ -20,3 +20,6 @@ class Processor(ABC):
     @abstractmethod
     def process(self, vecs: np.ndarray) -> np.ndarray:
         raise NotImplementedError()
+
+    def cacheable(self) -> bool:
+        return True

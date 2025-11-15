@@ -14,8 +14,9 @@ from metrics import ClassifierResult
 
 if TYPE_CHECKING:  # pragma: no cover - 避免运行期开销
     from dataset import Dataset
+    from processor.lbp import LBP_Processor
+    from processor.orb import ORB_Processor
     from processor.bovw import BoVWProcessor
-    from processor.lbp_orb import LBP_ORB_Processor
 
 logger = logging.getLogger(__name__)
 logging.getLogger("matplotlib").setLevel(logging.WARNING)
@@ -44,6 +45,8 @@ def plot_time_comparison(
     ax.set_ylabel("Time (s)")
     ax.set_title("Classifier Time Comparison")
     ax.legend(loc="upper right")
+    # 旋转 x 轴标签，避免重叠
+    plt.setp(ax.get_xticklabels(), rotation=45, ha="right", rotation_mode="anchor")
 
     y_offset = max(totals) * 0.02 if totals else 0.05
     for idx, total in enumerate(totals):
@@ -87,7 +90,8 @@ def plot_confusion_matrix_for_result(
 
 def visualize_intermediate_samples(
     dataset: "Dataset",
-    lbp_orb: "LBP_ORB_Processor",
+    lbp: "LBP_Processor",
+    orb: "ORB_Processor",
     bovw: "BoVWProcessor",
     output_dir: Path,
     samples: int = 4,
@@ -113,7 +117,7 @@ def visualize_intermediate_samples(
         rgb_image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
         gray_image = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
 
-        orb_detector = cv2.ORB_create(nfeatures=getattr(lbp_orb, "n_keypoints", 100))  # type: ignore[attr-defined]
+        orb_detector = cv2.ORB_create(nfeatures=getattr(orb, "n_keypoints", 100))  # type: ignore[attr-defined]
         keypoints, _ = orb_detector.detectAndCompute(gray_image, None)
         kp_viz = cv2.drawKeypoints(
             rgb_image,
@@ -123,7 +127,7 @@ def visualize_intermediate_samples(
             flags=cv2.DRAW_MATCHES_FLAGS_DRAW_RICH_KEYPOINTS,
         )
 
-        lbp_hist = lbp_orb.extract_lbp_features(image)
+        lbp_hist = lbp.extract_lbp_features(image)
         lbp_bins = np.arange(len(lbp_hist))
 
         try:

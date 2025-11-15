@@ -1,15 +1,13 @@
 import logging
-from pathlib import Path
 import cv2
 import numpy as np
-from skimage.feature import local_binary_pattern
 
 from .processor import Processor
 
 logger = logging.getLogger(__name__)
 
 
-class LBP_ORB_Processor(Processor):
+class ORB_Processor(Processor):
     def __init__(
         self,
         n_keypoints=100,
@@ -18,7 +16,7 @@ class LBP_ORB_Processor(Processor):
         edgeThreshold=15,
         firstLevel=0,
     ):
-        super().__init__("LBP_ORB")
+        super().__init__("ORB")
         self.n_keypoints = n_keypoints
         self.scaleFactor = scaleFactor
         self.nlevels = nlevels
@@ -33,31 +31,11 @@ class LBP_ORB_Processor(Processor):
 
     def process(self, vecs: np.ndarray) -> np.ndarray:
         try:
-            feat = self.extract_combined_features(vecs)
-            logger.debug("联合特征向量维度: %s", feat.shape)
-            logger.debug("特征向量前10维: %s", feat[:10])
+            feat = self.extract_orb_features(vecs)
             return feat
         except Exception as e:
             logger.error("错误: %s", e)
             raise e
-
-    def extract_lbp_features(
-        self, image: np.ndarray, radius=1, n_points=8, method="uniform"
-    ):
-        """
-        提取 LBP 直方图特征（固定维度）
-        """
-        if len(image.shape) == 3:
-            gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-        else:
-            gray = image.copy()
-
-        lbp = local_binary_pattern(gray, n_points, radius, method)
-        n_bins = n_points + 2 if method == "uniform" else 256
-        hist, _ = np.histogram(
-            lbp.ravel(), bins=n_bins, range=(0, n_bins), density=True
-        )
-        return hist  # shape: (n_bins,)
 
     def extract_orb_features(self, image: np.ndarray):
         """
@@ -93,19 +71,6 @@ class LBP_ORB_Processor(Processor):
             descriptors = descriptors[: self.n_keypoints]
 
         return descriptors.flatten()  # shape: (n_keypoints * 32,)
-
-    def extract_combined_features(self, image: np.ndarray):
-        """
-        从图像路径加载图片并提取 LBP + ORB 联合特征
-        """
-        if image is None:
-            raise ValueError("输入图像为空")
-
-        lbp_feat = self.extract_lbp_features(image)
-        orb_feat = self.extract_orb_features(image)
-
-        combined = np.hstack([lbp_feat, orb_feat])
-        return combined
 
     def get_orb_shape(self):
         return self.n_keypoints * 32

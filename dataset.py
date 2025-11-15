@@ -16,32 +16,31 @@ class Data:
         self.label = label
         self.data = data
 
+    def __add__(self, other: "Data") -> "Data":
+        if self.path != other.path or self.label != other.label:
+            raise ValueError("Cannot add Data with different paths or labels")
+        result = Data(self.path, self.label, np.concatenate([self.data, other.data]))
+        return result
+
 
 class Dataset:
     def __init__(self, path, preprocessor: Processor | None = None):
         self.path = Path(path)
         self.data: dict[Path, Data] = {}
         self.processors: list[Processor] = [preprocessor] if preprocessor else []
-        self.load()
+        self.loaded = False
+
+    @staticmethod
+    def create(data: dict[Path, Data]) -> "Dataset":
+        dataset = Dataset(path="")  # Create an empty Dataset with no path
+        dataset.data = data
+        dataset.loaded = True
+        return dataset
 
     def load(self) -> None:
         if not self.path.exists():
             logger.error("数据集路径不存在: %s", self.path)
             raise FileNotFoundError(f"数据集路径不存在: {self.path}")
-
-        if (self.get_cache_path()).exists():
-            logger.info("加载缓存数据: %s", self.get_cache_path())
-            cache = np.load(self.get_cache_path())
-            labels = cache["labels"]
-            data = cache["data"]
-            paths = cache["path"]
-            if len(labels) != len(data):
-                logger.error("缓存数据标签和数据长度不匹配")
-                raise ValueError("缓存数据标签和数据长度不匹配")
-            for label, datum, path in zip(labels, data, paths):
-                self.data[Path(path)] = Data(Path(path), label, datum)
-            logger.debug("缓存数据加载完成, 共%d条数据", len(self.data))
-            return
 
         if not self.path.is_dir():
             logger.error("数据集路径不是一个目录: %s", self.path)
@@ -52,36 +51,26 @@ class Dataset:
             if item.is_dir():
                 files = list(item.glob("*.jpg"))
                 images = [cv2.imread(str(f)) for f in files]
-                if len(self.processors) > 0:
-                    logger.debug("使用处理器 %s 进行预处理", self.processors[0].name)
-                    with ProcessPoolExecutor() as executor:
-                        results = list(executor.map(self.processors[0].process, images))
-                        for img, feat in zip(files, results):
-                            self.data[img] = Data(img, item.name, feat)
-                else:
-                    for img, feat in zip(files, images):
-                        self.data[img] = Data(img, item.name, feat)  # type: ignore
+                for img, feat in zip(files, images):
+                    self.data[img] = Data(img, item.name, feat)  # type: ignore
 
         if not self.data:
             logger.error("数据集为空，请检查数据集路径。")
             raise ValueError("数据集为空，请检查数据集路径。")
 
-        if len(self.processors) > 0:
-            logger.info("缓存数据保存至: %s", self.get_cache_path())
-            np.savez_compressed(
-                self.get_cache_path(),
-                labels=np.array([data.label for data in self.data.values()]),
-                data=np.array([data.data for data in self.data.values()]),
-                path=np.array([str(data.path) for data in self.data.values()]),
-            )
-
     def get_labels(self) -> np.ndarray:
         return np.array([data.label for data in self.data.values()])
 
     def get_data(self) -> np.ndarray:
+        if not self.loaded:
+            self.load()
+            self.loaded = True
         return np.array([data.data for data in self.data.values()])
 
     def get_data_list(self) -> list[np.ndarray]:
+        if not self.loaded:
+            self.load()
+            self.loaded = True
         return [data.data for data in self.data.values()]
 
     def get_cache_path(self) -> Path:
@@ -89,6 +78,7 @@ class Dataset:
         return Path(self.path) / f"cache_{'_'.join(processors)}.npz"
 
     def apply(self, processor: Processor, cache=True) -> "Dataset":
+        cache = cache and processor.cacheable()
         self.processors.append(processor)
         cache_path = self.get_cache_path()
         if cache and cache_path.exists():
@@ -103,6 +93,7 @@ class Dataset:
             for label, datum, path in zip(labels, data, paths):
                 self.data[Path(path)] = Data(Path(path), label, datum)
             logger.debug("缓存数据加载完成, 共%d条数据", len(self.data))
+            self.loaded = True
             return self
 
         logger.info("应用处理器: %s", processor.name)
@@ -120,3 +111,17 @@ class Dataset:
                 path=np.array([str(data.path) for data in self.data.values()]),
             )
         return self
+
+    def __add__(self, other: "Dataset") -> "Dataset":
+        if self.path != other.path:
+            raise ValueError("Cannot add Datasets with different paths")
+        if self.data.keys() != other.data.keys():
+            raise ValueError("Cannot add Datasets with different keys")
+        data = {}
+        for key in self.data.keys():
+            data[key] = self.data[key] + other.data[key]
+        combined = Dataset.create(data)
+        combined.path = self.path
+        combined.processors = self.processors + other.processors
+        combined.loaded = self.loaded and other.loaded
+        return combined

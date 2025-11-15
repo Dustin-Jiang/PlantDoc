@@ -26,7 +26,7 @@ class BoVWProcessor(Processor):
             "BoVW process() is not implemented. Use iter() instead."
         )
 
-    def iter(self, vecs: np.ndarray) -> list[np.ndarray]:
+    def iter(self, vecs: list[np.ndarray]) -> list[np.ndarray]:
         if self._kmeans is None:
             logger.error("BoVW 词汇未初始化. 请先调用 fit().")
             raise RuntimeError("BoVW 词汇未初始化. 请先调用 fit().")
