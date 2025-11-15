@@ -11,14 +11,20 @@ class ClassifierResult:
     """Structured summary of a classifier's evaluation outcome."""
 
     name: str
+
     train_time: float
     predict_time: float
     accuracy: float
+
     confusion_matrix: np.ndarray
-    labels: list[str]
     classification_report: dict[str, float | dict[str, float]]
+
+    labels: list[str]
+    processors: str
+
     y_true: list[str]
     y_pred: list[str]
+
     best_params: dict[str, Any] | None = None
 
     @property

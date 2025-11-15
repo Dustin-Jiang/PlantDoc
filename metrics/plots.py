@@ -10,7 +10,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from sklearn.metrics import ConfusionMatrixDisplay
 
-from metrics import ClassifierResult
+from .metrics import ClassifierResult
 
 if TYPE_CHECKING:  # pragma: no cover - 避免运行期开销
     from dataset import Dataset
@@ -23,46 +23,133 @@ logging.getLogger("matplotlib").setLevel(logging.WARNING)
 logging.getLogger("PIL.PngImagePlugin").setLevel(logging.WARNING)
 
 
-def plot_time_comparison(
-    results: Sequence[ClassifierResult], output_path: Path
-) -> Path:
+def plot_comparison(results: Sequence[ClassifierResult], output_path: Path) -> Path:
     if not results:
         raise ValueError("没有可视化的分类器结果。")
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
-    names = [result.name for result in results]
-    train_times = [result.train_time for result in results]
-    predict_times = [result.predict_time for result in results]
-    totals = [result.total_time for result in results]
-    indexes = np.arange(len(results))
+    # 按 processors 分组排序
+    sorted_results = sorted(results, key=lambda r: (r.processors, r.name))
 
-    fig, ax = plt.subplots(figsize=(10, 6))
-    ax.bar(indexes, train_times, label="Train", color="#4C72B0")
-    ax.bar(indexes, predict_times, bottom=train_times, label="Predict", color="#55A868")
-    ax.set_xticks(indexes)
-    ax.set_xticklabels(names)
-    ax.set_ylabel("Time (s)")
-    ax.set_title("Classifier Time Comparison")
-    ax.legend(loc="upper right")
+    names = [result.name for result in sorted_results]
+    train_times = [result.train_time for result in sorted_results]
+    predict_times = [result.predict_time for result in sorted_results]
+    totals = [result.total_time for result in sorted_results]
+    accuracies = [result.accuracy for result in sorted_results]
+    processors_list = [result.processors for result in sorted_results]
+    indexes = np.arange(len(sorted_results))
+
+    fig, ax1 = plt.subplots(figsize=(14, 7))
+
+    # 左侧 Y 轴: 时间
+    ax1.bar(indexes, train_times, label="Train", color="#4C72B0", alpha=0.8)
+    ax1.bar(
+        indexes,
+        predict_times,
+        bottom=train_times,
+        label="Predict",
+        color="#55A868",
+        alpha=0.8,
+    )
+    ax1.set_xticks(indexes)
+    ax1.set_xticklabels(names)
+    ax1.set_ylabel("Time (s)", fontsize=11)
+    ax1.set_title("Classifier Comparison", fontsize=14, fontweight="bold")
+    ax1.legend(loc="upper left")
+
     # 旋转 x 轴标签，避免重叠
-    plt.setp(ax.get_xticklabels(), rotation=45, ha="right", rotation_mode="anchor")
+    plt.setp(ax1.get_xticklabels(), rotation=45, ha="right", rotation_mode="anchor")
 
+    # 在柱状图上方显示总时间
     y_offset = max(totals) * 0.02 if totals else 0.05
     for idx, total in enumerate(totals):
-        ax.text(
+        ax1.text(
             indexes[idx],
             train_times[idx] + predict_times[idx] + y_offset,
             f"{total:.2f}s",
             ha="center",
             va="bottom",
-            fontsize=9,
+            fontsize=8,
+            color="#333333",
+        )
+
+    # 右侧 Y 轴: 准确度
+    ax2 = ax1.twinx()
+    ax2.plot(
+        indexes,
+        accuracies,
+        marker="o",
+        color="#DD5555",
+        linewidth=2,
+        markersize=6,
+        label="Accuracy",
+        zorder=10,
+    )
+    ax2.set_ylabel("Accuracy", fontsize=11, color="#DD5555")
+    ax2.tick_params(axis="y", labelcolor="#DD5555")
+    ax2.set_ylim(0, 1.05)
+    ax2.legend(loc="upper right")
+
+    # 在准确度点上方显示百分比
+    for idx, acc in enumerate(accuracies):
+        ax2.text(
+            indexes[idx],
+            acc + 0.02,
+            f"{acc:.1%}",
+            ha="center",
+            va="bottom",
+            fontsize=8,
+            color="#DD5555",
+            fontweight="bold",
+        )
+
+    # 按 processors 添加分隔线和标签
+    processor_groups = []
+    current_processor = None
+    start_idx = 0
+
+    for idx, proc in enumerate(processors_list):
+        if proc != current_processor:
+            if current_processor is not None:
+                processor_groups.append((current_processor, start_idx, idx - 1))
+            current_processor = proc
+            start_idx = idx
+
+    # 添加最后一组
+    if current_processor is not None:
+        processor_groups.append(
+            (current_processor, start_idx, len(processors_list) - 1)
+        )
+
+    # 绘制分隔线和组标签
+    max_y = ax1.get_ylim()[1]
+    for i, (proc, start, end) in enumerate(processor_groups):
+        # 在组的末尾绘制分隔线(除了最后一组)
+        if i < len(processor_groups) - 1:
+            ax1.axvline(
+                x=end + 0.5, color="gray", linestyle="--", linewidth=1, alpha=0.5
+            )
+
+        # 在组的中间位置添加 processor 标签
+        mid_pos = (start + end) / 2
+        ax1.text(
+            mid_pos,
+            -max_y * 0.15,
+            proc,
+            ha="right",
+            va="top",
+            fontsize=10,
+            fontweight="bold",
+            color="#666666",
+            rotation=45,
+            bbox=dict(boxstyle="round,pad=0.3", facecolor="lightgray", alpha=0.3),
         )
 
     fig.tight_layout()
-    fig.savefig(output_path, dpi=300)
+    fig.savefig(output_path, dpi=300, bbox_inches="tight")
     plt.close(fig)
-    logger.info("耗时对比图已保存至 %s", output_path)
+    logger.info("对比图已保存至 %s", output_path)
     return output_path
 
 

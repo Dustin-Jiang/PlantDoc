@@ -73,9 +73,11 @@ class Dataset:
             self.loaded = True
         return [data.data for data in self.data.values()]
 
+    def get_processors_name(self) -> str:
+        return "_".join(proc.get_name() for proc in self.processors)
+
     def get_cache_path(self) -> Path:
-        processors = [proc.get_name() for proc in self.processors]
-        return Path(self.path) / f"cache_{'_'.join(processors)}.npz"
+        return Path(self.path) / f"cache_{self.get_processors_name()}.npz"
 
     def apply(self, processor: Processor, cache=True) -> "Dataset":
         cache = cache and processor.cacheable()

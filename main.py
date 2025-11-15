@@ -1,3 +1,4 @@
+import json
 import logging
 import sys
 import time
@@ -15,15 +16,15 @@ from classifier.mlp import MLPClassifier
 from classifier.sdg import SDGClassifier
 from classifier.svm import SVMClassifier
 from dataset import Dataset
-from metrics import ClassifierResult
+from metrics.metrics import ClassifierResult
 from processor.bovw import BoVWProcessor
 from processor.efficientnet import EfficientNetProcessor
 from processor.lbp import LBP_Processor
 from processor.merge import MergeProcessor
 from processor.orb import ORB_Processor
-from visualization import (
+from metrics import (
     plot_confusion_matrix_for_result,
-    plot_time_comparison,
+    plot_comparison,
     visualize_intermediate_samples,
 )
 
@@ -88,27 +89,27 @@ def _build_classifiers() -> list[tuple[str, Callable[[], Classifier]]]:
 def _train_and_evaluate(
     name: str,
     classifier: Classifier,
-    train_data: np.ndarray,
-    train_labels: np.ndarray,
-    test_data: np.ndarray,
-    test_labels: np.ndarray,
+    trains: Dataset,
+    tests: Dataset,
     label_names: list[str],
 ) -> ClassifierResult:
     logger.info("训练 %s 分类器...", name)
     start = time.perf_counter()
-    classifier.train(train_data, train_labels)
+    classifier.train(trains.get_data(), trains.get_labels())
     train_time = time.perf_counter() - start
 
     logger.info("评估 %s 分类器...", name)
     start = time.perf_counter()
-    y_pred = classifier.predict(test_data, test_labels)
+    y_pred = classifier.predict(tests.get_data(), tests.get_labels())
     predict_time = time.perf_counter() - start
 
-    accuracy = float(accuracy_score(test_labels, y_pred))
-    conf_mat = confusion_matrix(test_labels, y_pred, labels=label_names)
+    accuracy = float(accuracy_score(tests.get_labels(), y_pred))
+    conf_mat = confusion_matrix(tests.get_labels(), y_pred, labels=label_names)
     report = cast(
         dict[str, float | dict[str, float]],
-        classification_report(test_labels, y_pred, output_dict=True, zero_division=0),
+        classification_report(
+            tests.get_labels(), y_pred, output_dict=True, zero_division=0
+        ),
     )
 
     random_search = getattr(classifier, "random_search", None)
@@ -129,17 +130,15 @@ def _train_and_evaluate(
         accuracy=accuracy,
         confusion_matrix=conf_mat,
         labels=label_names,
+        processors=trains.get_processors_name(),
         classification_report=report,
-        y_true=test_labels.tolist(),
+        y_true=tests.get_labels().tolist(),
         y_pred=y_pred.tolist(),
         best_params=best_params,
     )
 
 
 def run(trains: Dataset, tests: Dataset) -> list[ClassifierResult]:
-    train_data = trains.get_data()
-    train_labels = trains.get_labels()
-    test_data = tests.get_data()
     test_labels = tests.get_labels()
     label_names = sorted(set(test_labels.tolist()))
 
@@ -149,10 +148,8 @@ def run(trains: Dataset, tests: Dataset) -> list[ClassifierResult]:
         result = _train_and_evaluate(
             name,
             classifier,
-            train_data,
-            train_labels,
-            test_data,
-            test_labels,
+            trains,
+            tests,
             label_names,
         )
         results.append(result)
@@ -181,7 +178,15 @@ def main():
     trains = Dataset("./datasets/train").apply(MergeProcessor([lbp, orb]))
     tests = Dataset("./datasets/test").apply(MergeProcessor([lbp, orb]))
 
-    # results = results + run(trains, tests)
+    efficientnet = EfficientNetProcessor()
+    efficientnet_trains = Dataset("./datasets/train").apply(efficientnet)
+    efficientnet_tests = Dataset("./datasets/test").apply(efficientnet)
+
+    logger.info("使用原始特征的数据")
+    results = results + run(trains, tests)
+
+    logger.info("使用 EfficientNet 处理器的数据")
+    results = results + run(efficientnet_trains, efficientnet_tests)
 
     figure_root = Path("./logs/figures") / datetime.now().strftime("%Y%m%d_%H%M%S")
     figure_root.mkdir(parents=True, exist_ok=True)
@@ -193,24 +198,20 @@ def main():
     trains = trains.apply(bovw, cache=False)
     tests = tests.apply(bovw, cache=False)
 
-    # results = results + run(trains, tests)
-
-    efficientnet = EfficientNetProcessor()
-    efficientnet_trains = Dataset("./datasets/train").apply(efficientnet)
-    efficientnet_tests = Dataset("./datasets/test").apply(efficientnet)
-
-    logger.info("使用 EfficientNet 处理器的数据")
-    results = results + run(efficientnet_trains, efficientnet_tests)
+    logger.info("使用 BoVW 处理器的数据")
+    results = results + run(trains, tests)
 
     logger.info("使用 EfficientNet + BoVW 处理器的数据")
     results = results + run(efficientnet_trains + trains, efficientnet_tests + tests)
 
     if results:
-        plot_time_comparison(results, figure_root / "time_comparison.png")
+        plot_comparison(results, figure_root / "comparison.png")
         best_result = max(results, key=lambda res: res.accuracy)
         plot_confusion_matrix_for_result(
             best_result, figure_root / "best_confusion_matrix.png"
         )
+        with open(figure_root / "results.json", "w", encoding="utf-8") as f:
+            json.dump(results, f, indent=4, ensure_ascii=False)
     else:
         logger.warning("无可用模型结果，跳过统计图绘制。")
 
